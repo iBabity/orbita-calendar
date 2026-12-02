@@ -2,9 +2,10 @@
 //   npm run cf:setup    entra na Cloudflare e cria o banco D1 (uma vez)
 //   npm run cf:deploy   compila, aplica as migrações no D1 e publica
 //   npm run cf:secrets  grava as credenciais (Google, convidados, chaves)
+//   npm run cf:migrate  copia eventos e agendas do banco local (npm run dev) para o online
 // O arquivo cloudflare.deploy.json guarda só nomes e o id do banco; não vai para o git.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync, rmSync, mkdtempSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, rmSync, mkdtempSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -117,10 +118,101 @@ async function secrets() {
   console.log(`  ${siteUrl}/api/google-auth/callback`);
 }
 
-const commands = { setup, deploy, secrets };
-const command = commands[process.argv[2]];
-if (!command) {
-  console.error("Use: node scripts/cloudflare.mjs setup|deploy|secrets");
-  process.exit(1);
+// Só dados do próprio usuário. A conexão Google local não vai junto: os tokens
+// estão cifrados com a chave local e o Google é reconectado na versão online.
+export const MIGRATED_TABLES = ["events", "calendar_names", "calendar_colors", "calendar_states"];
+
+function findLocalDatabases(dir = join(root, ".wrangler", "state")) {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) return findLocalDatabases(path);
+    return name.endsWith(".sqlite") ? [path] : [];
+  });
 }
-await command();
+
+const sqlValue = (value) =>
+  value === null || value === undefined ? "NULL"
+  : typeof value === "number" || typeof value === "bigint" ? String(value)
+  : `'${String(value).replaceAll("'", "''")}'`;
+
+/** Gera o SQL que copia as linhas de `from` para o dono `to`. */
+export function migrationSql(db, from, to) {
+  const statements = [], counts = {};
+  for (const table of MIGRATED_TABLES) {
+    const exists = db.prepare("select 1 from sqlite_master where type='table' and name=?").get(table);
+    if (!exists) continue;
+    const rows = db.prepare(`select * from "${table}" where owner = ?`).all(from);
+    counts[table] = rows.length;
+    for (const row of rows) {
+      const columns = Object.keys(row);
+      const values = columns.map((column) => sqlValue(column === "owner" ? to : row[column]));
+      statements.push(`INSERT OR REPLACE INTO "${table}" (${columns.map((c) => `"${c}"`).join(", ")}) VALUES (${values.join(", ")});`);
+    }
+  }
+  return { sql: statements.join("\n") + "\n", counts };
+}
+
+function remoteOwners() {
+  const union = MIGRATED_TABLES.concat("google_connections")
+    .map((table) => `select owner from "${table}"`).join(" union ");
+  const out = wrangler(["d1", "execute", "DB", "--remote", "--json", "--config", builtConfig, "--command", union], { capture: true });
+  return JSON.parse(out).flatMap((result) => result.results.map((row) => row.owner));
+}
+
+async function migrate() {
+  const config = readConfig();
+  if (!existsSync(builtConfig)) build(config);
+  const { DatabaseSync } = await import("node:sqlite");
+  const candidates = findLocalDatabases().filter((path) => {
+    const db = new DatabaseSync(path, { readOnly: true });
+    try { return !!db.prepare("select 1 from sqlite_master where name='events'").get(); } finally { db.close(); }
+  });
+  if (!candidates.length) throw new Error("Não achei o banco local em .wrangler/state. Rode este comando na pasta onde você usa o npm run dev.");
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const choose = async (label, options) => {
+    if (options.length === 1) return options[0];
+    options.forEach((option, index) => console.log(`  ${index + 1}. ${option}`));
+    const picked = options[Number(await rl.question(`${label} (número): `)) - 1];
+    if (!picked) throw new Error("Opção inválida.");
+    return picked;
+  };
+  const path = await choose("Qual banco local", candidates);
+  const db = new DatabaseSync(path, { readOnly: true });
+  const localOwners = [...new Set(MIGRATED_TABLES.flatMap((table) => {
+    try { return db.prepare(`select distinct owner from "${table}"`).all().map((row) => row.owner); } catch { return []; }
+  }))];
+  if (!localOwners.length) throw new Error("O banco local não tem eventos nem agendas para copiar.");
+  const from = await choose("Usuário local", localOwners);
+  const online = [...new Set(remoteOwners())].filter((owner) => owner.startsWith("google-"));
+  if (!online.length) {
+    throw new Error("Ainda não há usuário online. Entre no site publicado e conecte o Google (ou crie um evento de teste), depois rode de novo.");
+  }
+  const to = await choose("Usuário online", online);
+  const { sql, counts } = migrationSql(db, from, to);
+  db.close();
+  console.log("\nVou copiar para a versão online:");
+  for (const [table, count] of Object.entries(counts)) console.log(`  ${table}: ${count}`);
+  const ok = (await rl.question("Confirma? (s/n): ")).trim().toLowerCase().startsWith("s");
+  rl.close();
+  if (!ok) return console.log("Nada foi copiado.");
+  const dir = mkdtempSync(join(tmpdir(), "orbita-"));
+  const file = join(dir, "migracao.sql");
+  try {
+    writeFileSync(file, sql, { mode: 0o600 });
+    wrangler(["d1", "execute", "DB", "--remote", "--yes", "--config", builtConfig, "--file", file]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  console.log("\nPronto. Atualize a página do Órbita online. O banco local não foi alterado.");
+}
+
+const commands = { setup, deploy, secrets, migrate };
+if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith("cloudflare.mjs")) {
+  const command = commands[process.argv[2]];
+  if (!command) {
+    console.error("Use: node scripts/cloudflare.mjs setup|deploy|secrets|migrate");
+    process.exit(1);
+  }
+  await command();
+}

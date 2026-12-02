@@ -14,7 +14,8 @@
     "db:generate": "drizzle-kit generate",
     "cf:setup": "node scripts/cloudflare.mjs setup",
     "cf:deploy": "node scripts/cloudflare.mjs deploy",
-    "cf:secrets": "node scripts/cloudflare.mjs secrets"
+    "cf:secrets": "node scripts/cloudflare.mjs secrets",
+    "cf:migrate": "node scripts/cloudflare.mjs migrate"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",

@@ -65,6 +65,11 @@ Depois de cada mudança no código, rode `npm run cf:deploy`. As migrações nov
 
 Se tiver um domínio na Cloudflare, adicione-o em **Workers & Pages > orbita > Settings > Domains & Routes**. Depois rode `npm run cf:secrets` com o novo endereço e cadastre os dois retornos novos no Google. O login só acontece no endereço informado ali; acessos pelo outro endereço são levados para ele.
 
-## Dados do computador local
+## Levar os dados do computador local
 
-A versão publicada começa com o banco vazio. Os eventos criados no `npm run dev` ficam no banco local do computador, com outro identificador de usuário, e não são enviados automaticamente.
+A versão publicada começa com o banco vazio. Para copiar os eventos e as agendas do `npm run dev`:
+
+1. Entre no site publicado e conecte o Google (ou crie um evento de teste), para o seu usuário online existir.
+2. No computador onde você usa o `npm run dev`, rode `npm run cf:migrate`.
+
+Ele lê o banco local em `.wrangler/state`, mostra quantos eventos, nomes, cores e agendas excluídas vai copiar e pede confirmação. Copia apenas para o seu usuário online, sem alterar o banco local. Pode rodar de novo sem duplicar nada. A conexão Google local não é copiada; conecte o Google de novo na versão online.
