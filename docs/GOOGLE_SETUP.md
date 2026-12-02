@@ -14,3 +14,5 @@ A aplicação solicita openid, email, calendar.calendarlist.readonly e calendar.
 Cada usuário autoriza o acesso à própria conta. Não troque a chave de criptografia de uma instalação existente sem planejar a migração dos tokens.
 
 A autenticação do site e a conexão do Google são fluxos separados. Para publicar outra instalação, configure também sua própria identidade de projeto no Sites, as permissões de acesso e o banco D1.
+
+Na publicação própria na Cloudflare, a mesma credencial OAuth também faz o login do site. Nesse caso cadastre ainda a URI `https://SEU_DOMINIO/callback`. O passo a passo está em [CLOUDFLARE_DEPLOY.md](CLOUDFLARE_DEPLOY.md).

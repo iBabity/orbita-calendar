@@ -14,15 +14,31 @@ const { d1, r2 } = hostingConfig;
 const isCodexSeatbeltSandbox = process.env.CODEX_SANDBOX === "seatbelt";
 const managedLinux = readExecutionProfile() === "managed-linux";
 
+// Publicação própria na Cloudflare: `npm run cf:deploy` (scripts/cloudflare.mjs)
+// preenche estas variáveis. Sem elas, nada muda no desenvolvimento local.
+const selfHosted = process.env.ORBITA_D1_DATABASE_ID
+  ? {
+      name: process.env.ORBITA_WORKER_NAME || "orbita",
+      databaseName: process.env.ORBITA_D1_DATABASE_NAME || "orbita-db",
+      databaseId: process.env.ORBITA_D1_DATABASE_ID,
+    }
+  : null;
+
 const localBindingConfig = {
+  ...(selfHosted
+    ? { name: selfHosted.name, vars: { ORBITA_AUTH: "google" } }
+    : {}),
   main: "./build/sites-worker.ts",
   compatibility_flags: ["nodejs_compat"],
   d1_databases: d1
     ? [
         {
           binding: d1,
-          database_name: "site-creator-d1",
-          database_id: SITE_CREATOR_PLACEHOLDER_DATABASE_ID,
+          database_name: selfHosted?.databaseName ?? "site-creator-d1",
+          database_id:
+            selfHosted?.databaseId ?? SITE_CREATOR_PLACEHOLDER_DATABASE_ID,
+          // Relativo a dist/server/wrangler.json; o build copia drizzle/ para dist/.openai.
+          ...(selfHosted ? { migrations_dir: "../.openai/drizzle" } : {}),
         },
       ]
     : [],
