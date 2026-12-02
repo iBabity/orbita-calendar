@@ -1,9 +1,17 @@
 import handler from "vinext/server/fetch-handler";
 import { runWithConnectorBinding } from "../lib/connector-context";
 import type { ConnectorBinding } from "../lib/connector-contract.mjs";
+import { handleSelfHostedAuth, selfHostedAuthEnabled } from "../lib/self-hosted-auth.mts";
 
 export default {
-  fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
+  async fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
+    // Publicação própria na Cloudflare: login com Google feito aqui na borda.
+    // No Sites e no `npm run dev` isso fica desligado (ORBITA_AUTH ausente).
+    if (!import.meta.env.DEV && selfHostedAuthEnabled(env)) {
+      const result = await handleSelfHostedAuth(request, env);
+      if (result instanceof Response) return result;
+      request = result;
+    }
     let binding = ctx.props?.CONNECTORS;
     // Local preview emulates the same request-scoped capability. This branch and
     // the auxiliary service binding are absent from production builds.

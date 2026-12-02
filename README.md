@@ -48,6 +48,8 @@ node scripts/run-framework.mjs build
 
 A configuração da conexão Google está descrita em [docs/GOOGLE_SETUP.md](docs/GOOGLE_SETUP.md).
 
+Para publicar na sua própria conta Cloudflare, com login pelo Google e acesso só para e-mails convidados, siga [docs/CLOUDFLARE_DEPLOY.md](docs/CLOUDFLARE_DEPLOY.md).
+
 ## Sobre o projeto
 
 Este é um projeto de estudo em evolução, construído a partir do uso real. O foco é tornar a organização dos compromissos mais prática, tanto no trabalho quanto fora dele.

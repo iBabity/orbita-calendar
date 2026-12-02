@@ -57,3 +57,6 @@ next-env.d.ts
 /work/
 
 *.tsbuildinfo
+
+# Publicação própria na Cloudflare (nomes e id do banco desta instalação)
+/cloudflare.deploy.json
